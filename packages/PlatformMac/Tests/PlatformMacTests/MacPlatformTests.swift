@@ -192,6 +192,39 @@ final class MacPlatformTests: XCTestCase, PlatformSurfacePalette {
         XCTAssertEqual(application.windowState(NSObject()), PlatformWindowState())
     }
 
+    func testAWindowThatIsNotOrderedInAndAPointOutsideEveryDisplayAreNeverHit() {
+        _ = NSApplication.shared
+        let application = MacApplication(), window = FakeWindow()
+        window.setFrame(CGRect(x: -1920, y: 200, width: 800, height: 600), display: false)
+        XCTAssertNil(application.windowHit(at: CGPoint(x: -1800, y: 500)))
+        XCTAssertNil(application.windowHit(at: CGPoint(x: -1.0e6, y: -1.0e6)))
+    }
+
+    func testAnOrderedInWindowIsHitWithItsLocalPoint() throws {
+        _ = NSApplication.shared
+        let application = MacApplication()
+        let origin = try XCTUnwrap(NSScreen.main).visibleFrame.origin
+        let window = NSWindow(contentRect: CGRect(x: origin.x + 200, y: origin.y + 200, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        defer { window.close() }
+        window.orderFrontRegardless()
+        let point = CGPoint(x: origin.x + 250, y: origin.y + 320)
+        let deadline = Date().addingTimeInterval(5)
+        while application.windowHit(at: point)?.window !== window && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        let hit = try XCTUnwrap(application.windowHit(at: point))
+        XCTAssertTrue(hit.window === window)
+        XCTAssertEqual(hit.point, CGPoint(x: 50, y: 120))
+        window.orderOut(nil)
+        let hidden = Date().addingTimeInterval(5)
+        while application.windowHit(at: point)?.window === window && Date() < hidden {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertFalse(application.windowHit(at: point)?.window === window)
+    }
+
     func testALateNotificationFromTheOldWindowIsDroppedAfterRebinding() {
         let first = FakeWindow(), second = FakeWindow(), posted = expectation(description: "posted")
         var events = 0
